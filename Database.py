@@ -1,14 +1,19 @@
+import os
 import mysql.connector
 from datetime import datetime
+from dotenv import load_dotenv
+
+load_dotenv()
 
 class DatabaseManager:
     def __init__(self):
+        self.conn = None
         try:
             self.conn = mysql.connector.connect(
-                host="localhost",
-                user="root",
-                password="kkkvip123",
-                database="course_registration"
+                host=os.getenv("DB_HOST", "localhost"),
+                user=os.getenv("DB_USER", "root"),
+                password=os.getenv("DB_PASSWORD", "kkkvip123"),
+                database=os.getenv("DB_NAME", "course_registration")
             )
             self.setup_database()
         except mysql.connector.Error as err:
@@ -78,7 +83,17 @@ class DatabaseManager:
                 cursor.execute(f"ALTER TABLE Tuition ADD COLUMN {col_name} {col_def}")
             except: pass
 
+        self.seed_default_admin(cursor)
         self.conn.commit()
+
+    def seed_default_admin(self, cursor):
+        admin_id = os.getenv("ADMIN_USER_ID", "admin")
+        admin_name = os.getenv("ADMIN_FULL_NAME", "System Administrator")
+        admin_password = os.getenv("ADMIN_PASSWORD", "admin123")
+        cursor.execute(
+            "INSERT IGNORE INTO Users (user_id, full_name, password, role) VALUES (%s, %s, %s, 'Admin')",
+            (admin_id, admin_name, admin_password)
+        )
 
     # ===== MANAGE STUDENTS =====
     def get_all_students(self):
