@@ -112,13 +112,13 @@ class CourseRegistrationApp:
         
         tree = self.create_treeview(["Student ID", "Full Name", "Password"])
         for s in self.db.get_all_students():
-            tree.insert("", "end", values=(s['user_id'], s['full_name'], s['password']))
+            tree.insert("", "end", values=(s['user_id'], s['full_name'], "••••••••"))
 
         def on_edit():
             sel = tree.selection()
             if not sel: return messagebox.showwarning("Notice", "Select a student")
             data = tree.item(sel[0])['values']
-            self.show_student_form(student_data={'id': data[0], 'name': data[1], 'pwd': data[2]})
+            self.show_student_form(student_data={'id': data[0], 'name': data[1]})
 
         def on_delete():
             sel = tree.selection()
@@ -153,12 +153,17 @@ class CourseRegistrationApp:
         if student_data: ent_name.insert(0, student_data['name'])
 
         tk.Label(card, text="Password:", bg="white").grid(row=2, column=0, sticky="w", pady=5)
-        ent_pwd = ttk.Entry(card, width=30); ent_pwd.grid(row=2, column=1, padx=10)
-        if student_data: ent_pwd.insert(0, student_data['pwd'])
+        ent_pwd = ttk.Entry(card, width=30, show="*"); ent_pwd.grid(row=2, column=1, padx=10)
+        if student_data:
+            tk.Label(card, text="Leave blank to keep current password", bg="white", fg="#7f8c8d",
+                     font=("Segoe UI", 8)).grid(row=3, column=1, sticky="w", padx=10)
 
         def save():
             uid, name, pwd = ent_id.get(), ent_name.get(), ent_pwd.get()
-            if not uid or not name or not pwd: return messagebox.showwarning("Notice", "All fields required")
+            if not uid or not name:
+                return messagebox.showwarning("Notice", "Student ID and Full Name are required")
+            if not student_data and not pwd:
+                return messagebox.showwarning("Notice", "Password is required for new students")
             try:
                 if student_data: self.db.update_student(uid, name, pwd)
                 else: self.db.add_student(uid, name, pwd)
@@ -166,8 +171,9 @@ class CourseRegistrationApp:
                 self.show_manage_students()
             except Exception as e: messagebox.showerror("Error", str(e))
 
-        tk.Button(card, text="Save", command=save, bg="#27ae60", fg="white", padx=20).grid(row=3, column=1, pady=20)
-        tk.Button(card, text="Cancel", command=self.show_manage_students, bg="#95a5a6", fg="white").grid(row=3, column=0)
+        btn_row = 4 if student_data else 3
+        tk.Button(card, text="Save", command=save, bg="#27ae60", fg="white", padx=20).grid(row=btn_row, column=1, pady=20)
+        tk.Button(card, text="Cancel", command=self.show_manage_students, bg="#95a5a6", fg="white").grid(row=btn_row, column=0)
 
     # (Other Admin/Student/Lecturer methods remain standard)
     def show_manage_courses(self):

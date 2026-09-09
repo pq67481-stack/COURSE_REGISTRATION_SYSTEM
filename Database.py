@@ -1,6 +1,8 @@
 import mysql.connector
 from datetime import datetime
 
+from auth_utils import hash_password, is_bcrypt_hash, verify_password
+
 class DatabaseManager:
     def __init__(self):
         try:
@@ -21,10 +23,14 @@ class DatabaseManager:
         CREATE TABLE IF NOT EXISTS Users(
             user_id VARCHAR(20) PRIMARY KEY,
             full_name VARCHAR(100),
-            password VARCHAR(50),
+            password VARCHAR(255),
             role ENUM('Admin','Student','Lecturer')
         )
         """)
+        try:
+            cursor.execute("ALTER TABLE Users MODIFY password VARCHAR(255)")
+        except Exception:
+            pass
         # COURSES Table
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS Courses(
@@ -83,19 +89,29 @@ class DatabaseManager:
     # ===== MANAGE STUDENTS =====
     def get_all_students(self):
         cursor = self.conn.cursor(dictionary=True)
-        cursor.execute("SELECT user_id, full_name, password FROM Users WHERE role = 'Student'")
+        cursor.execute("SELECT user_id, full_name FROM Users WHERE role = 'Student'")
         return cursor.fetchall()
 
     def add_student(self, user_id, full_name, password):
         cursor = self.conn.cursor()
-        cursor.execute("INSERT INTO Users (user_id, full_name, password, role) VALUES (%s, %s, %s, 'Student')", 
-                       (user_id, full_name, password))
+        cursor.execute(
+            "INSERT INTO Users (user_id, full_name, password, role) VALUES (%s, %s, %s, 'Student')",
+            (user_id, full_name, hash_password(password)),
+        )
         self.conn.commit()
 
     def update_student(self, user_id, full_name, password):
         cursor = self.conn.cursor()
-        cursor.execute("UPDATE Users SET full_name=%s, password=%s WHERE user_id=%s AND role='Student'", 
-                       (full_name, password, user_id))
+        if password:
+            cursor.execute(
+                "UPDATE Users SET full_name=%s, password=%s WHERE user_id=%s AND role='Student'",
+                (full_name, hash_password(password), user_id),
+            )
+        else:
+            cursor.execute(
+                "UPDATE Users SET full_name=%s WHERE user_id=%s AND role='Student'",
+                (full_name, user_id),
+            )
         self.conn.commit()
 
     def delete_student(self, user_id):
@@ -122,8 +138,20 @@ class DatabaseManager:
     # ===== COMMON & STATS =====
     def login(self, user_id, password):
         cursor = self.conn.cursor(dictionary=True)
-        cursor.execute("SELECT * FROM Users WHERE user_id=%s AND password=%s", (user_id, password))
-        return cursor.fetchone()
+        cursor.execute("SELECT * FROM Users WHERE user_id=%s", (user_id,))
+        user = cursor.fetchone()
+        if not user:
+            return None
+        stored = user.get("password") or ""
+        if is_bcrypt_hash(stored):
+            return user if verify_password(password, stored) else None
+        if stored == password:
+            upgraded = hash_password(password)
+            cursor.execute("UPDATE Users SET password=%s WHERE user_id=%s", (upgraded, user_id))
+            self.conn.commit()
+            user["password"] = upgraded
+            return user
+        return None
 
     def get_stats(self):
         cursor = self.conn.cursor()
