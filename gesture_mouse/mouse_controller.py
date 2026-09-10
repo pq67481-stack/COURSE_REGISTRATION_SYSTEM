@@ -10,6 +10,7 @@ screen, so the cursor can still reach every primary edge (AC #3).
 from __future__ import annotations
 
 import sys
+import time
 from typing import Callable, Optional, Tuple
 
 from . import config
@@ -22,6 +23,8 @@ _SM_CYVIRTUALSCREEN = 79
 
 ScreenRect = Tuple[int, int, int, int]  # left, top, width, height
 MoveFn = Callable[[int, int], None]
+ClickFn = Callable[[], None]
+ClockFn = Callable[[], float]
 
 
 def apply_roi(nx: float, ny: float) -> Tuple[float, float]:
@@ -80,21 +83,51 @@ def _default_move(x: int, y: int) -> None:
         return
 
 
+def _default_left_click() -> None:
+    """OS left click at the current cursor position (any window)."""
+    if sys.platform == "win32":
+        import ctypes
+
+        # mouse_event: LEFTDOWN then LEFTUP at the current cursor.
+        mouse_event = ctypes.windll.user32.mouse_event
+        mouse_event(0x0002, 0, 0, 0, 0)  # MOUSEEVENTF_LEFTDOWN
+        mouse_event(0x0004, 0, 0, 0, 0)  # MOUSEEVENTF_LEFTUP
+        return
+    try:
+        import pyautogui
+
+        pyautogui.FAILSAFE = False
+        pyautogui.click(button="left")
+    except Exception:
+        # Headless CI / no display: classification still runs; click is a no-op.
+        return
+
+
 class MouseController:
-    """ROI map + exponential smoothing + cursor move."""
+    """ROI map + exponential smoothing + cursor move + pinch left-click."""
 
     def __init__(
         self,
         screen: Optional[ScreenRect] = None,
         move: Optional[MoveFn] = None,
         alpha: Optional[float] = None,
+        click: Optional[ClickFn] = None,
+        clock: Optional[ClockFn] = None,
+        click_cooldown_sec: Optional[float] = None,
     ) -> None:
         self._screen = screen if screen is not None else virtual_screen_rect()
         self._move = move if move is not None else _default_move
+        self._click = click if click is not None else _default_left_click
+        self._clock = clock if clock is not None else time.monotonic
         self._alpha = config.SMOOTHING_ALPHA if alpha is None else alpha
+        self._click_cooldown_sec = (
+            config.CLICK_COOLDOWN_SEC if click_cooldown_sec is None else click_cooldown_sec
+        )
         self._smooth_x: Optional[float] = None
         self._smooth_y: Optional[float] = None
         self.last_screen_xy: Optional[Tuple[int, int]] = None
+        self._last_click_at: Optional[float] = None
+        self._pinching = False
 
     def reset_smoothing(self) -> None:
         self._smooth_x = None
@@ -131,3 +164,34 @@ class MouseController:
         self.last_screen_xy = (sx, sy)
         self._move(sx, sy)
         return sx, sy
+
+    def left_click(self) -> bool:
+        """Fire one OS left click if ``CLICK_COOLDOWN_SEC`` has elapsed.
+
+        Returns True when a click was sent. Holding a pinch must not
+        double-fire: callers use :meth:`handle_pinch` (rising edge) and this
+        cooldown is a second guard if edges chatter.
+        """
+        now = self._clock()
+        if self._last_click_at is not None:
+            if now - self._last_click_at < self._click_cooldown_sec:
+                return False
+        self._last_click_at = now
+        self._click()
+        return True
+
+    def handle_pinch(self, is_pinch: bool) -> bool:
+        """On a pinch rising edge, call :meth:`left_click`.
+
+        Holding ``is_pinch`` True across frames does not click again.
+        Pass False when the hand is lost so the next pinch can edge-trigger.
+        """
+        rising = bool(is_pinch) and not self._pinching
+        self._pinching = bool(is_pinch)
+        if rising:
+            return self.left_click()
+        return False
+
+    def reset_pinch(self) -> None:
+        """Clear pinch edge state (hand lost). Does not reset the click clock."""
+        self._pinching = False

@@ -15,7 +15,7 @@ ROI_Y_MAX = 0.88
 # Higher = snappier, lower = steadier.
 SMOOTHING_ALPHA = 0.35
 
-# Reserved for later tasks (GM-04 / GM-05). Unused by cursor mapping.
+# Thumb–index pinch (normalized image coords). Click on rising edge.
 PINCH_THRESHOLD = 0.05
 CLICK_COOLDOWN_SEC = 0.35
 

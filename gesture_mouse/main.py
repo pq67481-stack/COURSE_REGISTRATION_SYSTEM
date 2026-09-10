@@ -1,4 +1,4 @@
-"""Live preview: track the index tip, move the cursor, show mapped x,y."""
+"""Live preview: track the index tip, move the cursor, pinch to left-click."""
 
 from __future__ import annotations
 
@@ -7,13 +7,14 @@ import sys
 import cv2
 
 from . import config
+from .gestures import PINCH, classify
 from .hand_tracker import HandTracker, index_tip
 from .hud import hud_text
 from .mouse_controller import MouseController
 
 
 def draw_hud(frame, text: str) -> None:
-    cv2.rectangle(frame, (8, 8), (420, 44), (0, 0, 0), -1)
+    cv2.rectangle(frame, (8, 8), (520, 44), (0, 0, 0), -1)
     cv2.putText(
         frame,
         text,
@@ -45,6 +46,7 @@ def run() -> int:
 
             landmarks = tracker.process(frame)
             mapped = None
+            gesture = None
             if landmarks is not None:
                 tracker.draw(frame, landmarks)
                 tip = index_tip(landmarks)
@@ -52,10 +54,13 @@ def run() -> int:
                     # Always move while the index tip is tracked (pointing
                     # classifier arrives in a later task).
                     mapped = mouse.map_and_move(tip.x, tip.y)
+                gesture = classify(landmarks)
+                mouse.handle_pinch(gesture == PINCH)
             else:
                 mouse.reset_smoothing()
+                mouse.reset_pinch()
 
-            draw_hud(frame, hud_text(mapped))
+            draw_hud(frame, hud_text(mapped, gesture))
             cv2.imshow(config.WINDOW_NAME, frame)
             key = cv2.waitKey(1) & 0xFF
             if key == ord("q"):

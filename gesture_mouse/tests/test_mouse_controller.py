@@ -73,6 +73,60 @@ class MapAndMoveTests(unittest.TestCase):
         self.assertEqual(hud_text(None), "screen --, --")
         self.assertEqual(hud_text((1024.7, 3.2)), "screen 1024, 3")
         self.assertEqual(hud_text((-100, 20)), "screen -100, 20")
+        self.assertEqual(hud_text((10, 20), "PINCH"), "screen 10, 20  PINCH")
+
+
+class FakeClock:
+    def __init__(self, t: float = 0.0):
+        self.t = t
+
+    def __call__(self) -> float:
+        return self.t
+
+
+class LeftClickTests(unittest.TestCase):
+    def setUp(self):
+        self.clicks = []
+        self.clock = FakeClock()
+        self.mouse = MouseController(
+            screen=(0, 0, 1920, 1080),
+            move=lambda x, y: None,
+            click=lambda: self.clicks.append(self.clock.t),
+            clock=self.clock,
+            click_cooldown_sec=config.CLICK_COOLDOWN_SEC,
+        )
+
+    def test_left_click_respects_cooldown(self):
+        self.assertTrue(self.mouse.left_click())
+        self.assertEqual(self.clicks, [0.0])
+        self.clock.t = config.CLICK_COOLDOWN_SEC - 0.01
+        self.assertFalse(self.mouse.left_click())
+        self.assertEqual(self.clicks, [0.0])
+        self.clock.t = config.CLICK_COOLDOWN_SEC
+        self.assertTrue(self.mouse.left_click())
+        self.assertEqual(self.clicks, [0.0, config.CLICK_COOLDOWN_SEC])
+
+    def test_holding_pinch_does_not_double_fire(self):
+        self.assertTrue(self.mouse.handle_pinch(True))
+        self.assertEqual(len(self.clicks), 1)
+        self.clock.t = 10.0  # cooldown long expired; still holding
+        self.assertFalse(self.mouse.handle_pinch(True))
+        self.assertFalse(self.mouse.handle_pinch(True))
+        self.assertEqual(len(self.clicks), 1)
+
+    def test_pinch_edge_clicks_again_after_release(self):
+        self.assertTrue(self.mouse.handle_pinch(True))
+        self.mouse.handle_pinch(False)
+        self.clock.t = config.CLICK_COOLDOWN_SEC
+        self.assertTrue(self.mouse.handle_pinch(True))
+        self.assertEqual(len(self.clicks), 2)
+
+    def test_reset_pinch_allows_next_edge(self):
+        self.assertTrue(self.mouse.handle_pinch(True))
+        self.mouse.reset_pinch()
+        self.clock.t = config.CLICK_COOLDOWN_SEC
+        self.assertTrue(self.mouse.handle_pinch(True))
+        self.assertEqual(len(self.clicks), 2)
 
 
 if __name__ == "__main__":

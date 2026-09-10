@@ -26,4 +26,13 @@ reach every primary edge. On several monitors, normalized 0..1 covers the
 full virtual desktop (origin may be negative if a screen sits left/above
 the primary).
 
-Click, scroll, and pause gestures are out of scope for this task.
+## GM-04 — pinch left click
+
+`gestures.classify` returns `PINCH` when the thumb–index fingertip distance
+is strictly less than `config.PINCH_THRESHOLD`. The **rising edge** of that
+pinch calls `MouseController.left_click`, which also respects
+`CLICK_COOLDOWN_SEC`. Holding the pinch does not fire extra clicks.
+
+**Verify:** move the cursor onto the taskbar or another app window (not only
+this preview), then pinch. That other UI should receive a left click. Right
+click and drag are out of scope.
